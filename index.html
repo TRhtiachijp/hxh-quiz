@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="早押しクイズ" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>早押しクイズ Online</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 紙吹雪オーバーレイ（操作を一切ブロックしない） -->
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <div id="app" class="app-shell">
+    <!-- トースト通知 -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- ==================== 1. ホーム画面 ==================== -->
+    <section id="view-home" class="view active">
+      <div class="home-wrap">
+        <header class="brand-header">
+          <div class="quiz-emblem" aria-hidden="true">
+            <span class="emblem-q">Q</span>
+            <span class="emblem-star">★</span>
+          </div>
+          <h1 class="brand-title">HUNTER<span>×</span>QUIZ</h1>
+          <p class="brand-sub">みんなで早押しオンライン（2〜4人対戦）</p>
+        </header>
+
+        <div class="card home-card">
+          <label class="field-label" for="input-nickname">プレイヤー名</label>
+          <input id="input-nickname" class="text-input" type="text" maxlength="12" placeholder="名前を入力（例: ゴン）" autocomplete="off" />
+
+          <button id="btn-create-room" class="btn btn-primary btn-block">
+            ルームを作成して友達を誘う
+          </button>
+
+          <div class="divider"><span>またはルームコードで参加</span></div>
+
+          <div class="join-row">
+            <input id="input-room-code" class="text-input code-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4桁コード" autocomplete="off" />
+            <button id="btn-join-room" class="btn btn-secondary">参加する</button>
+          </div>
+        </div>
+
+        <div class="home-sub-actions">
+          <button id="btn-solo-play" class="btn btn-ghost">1人で試す（CPU戦）</button>
+          <button id="btn-open-manage" class="btn btn-ghost">問題・ジャンル追加</button>
+        </div>
+
+        <div class="home-footer-row">
+          <p id="home-stats" class="home-stats"></p>
+          <button id="btn-home-mute" class="sound-pill-btn" type="button">🔊 効果音 ON</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. ロビー画面 ==================== -->
+    <section id="view-lobby" class="view">
+      <header class="top-bar">
+        <button id="btn-leave-lobby" class="icon-btn" aria-label="退出">← 退出</button>
+        <div class="room-pill">
+          <span class="room-pill-label">ROOM</span>
+          <strong id="lobby-room-code">----</strong>
+        </div>
+        <button id="btn-share-room" class="icon-btn accent-text">招待する</button>
+      </header>
+
+      <div class="scroll-body">
+        <div class="sync-status-bar">
+          <span class="sync-dot"></span>
+          <span id="lobby-sync-badge">サーバー接続済・公平早押し有効</span>
+        </div>
+
+        <!-- 参加者リスト (2〜4人) -->
+        <div class="card section-card">
+          <div class="section-head">
+            <h2 class="section-title">参加メンバー <span id="lobby-player-count" class="muted-count">1 / 4</span></h2>
+            <button id="btn-add-cpu" class="chip-btn">＋ CPU追加</button>
+          </div>
+          <div id="lobby-players" class="player-slots"></div>
+        </div>
+
+        <!-- ルール設定サマリー -->
+        <div class="card section-card">
+          <div class="section-head">
+            <h2 class="section-title">ルール設定</h2>
+            <button id="btn-open-rules" class="chip-btn">変更</button>
+          </div>
+          <div id="lobby-rule-chips" class="rule-chips"></div>
+        </div>
+
+        <!-- 出題ジャンル選択 -->
+        <div class="card section-card">
+          <div class="section-head">
+            <h2 class="section-title">出題ジャンル <span id="lobby-pool-count" class="muted-count"></span></h2>
+            <button id="btn-toggle-all-genres" class="chip-btn">全選択/解除</button>
+          </div>
+          <div id="lobby-genres" class="genre-chips"></div>
+        </div>
+      </div>
+
+      <footer class="bottom-bar">
+        <button id="btn-start-match" class="btn btn-primary btn-block">対戦スタート</button>
+        <p id="lobby-wait-msg" class="wait-msg hidden">ホストが対戦を開始するのを待っています…</p>
+      </footer>
+    </section>
+
+    <!-- ==================== 3. クイズ対戦画面 ==================== -->
+    <section id="view-game" class="view game-view">
+      <header class="game-top-bar">
+        <div class="q-progress">
+          <span id="game-q-badge" class="q-badge">Q.1 / 30</span>
+          <span id="game-genre-badge" class="genre-badge">試験編</span>
+        </div>
+        <div class="game-top-actions">
+          <button id="btn-toggle-mute" class="icon-btn sound-icon-btn" aria-label="効果音切替">🔊</button>
+          <button id="btn-quit-game" class="icon-btn" aria-label="終了">✕</button>
+        </div>
+      </header>
+
+      <!-- 2〜4人スコアボード（順位順） -->
+      <div id="game-scoreboard" class="scoreboard"></div>
+
+      <!-- 問題表示ステージ -->
+      <main class="question-stage">
+        <div class="timer-track">
+          <div id="game-timer-bar" class="timer-fill"></div>
+        </div>
+
+        <!-- 出題前カウントダウン演出 -->
+        <div id="game-intro-overlay" class="stage-center hidden">
+          <div id="intro-q-label" class="intro-q-num">第 1 問</div>
+          <div id="intro-genre-label" class="intro-genre">ハンター試験編</div>
+          <div id="intro-countdown-num" class="intro-countdown-num">3</div>
+        </div>
+
+        <div id="game-question-box" class="question-box">
+          <p id="game-question-text" class="question-text"></p>
+          <div id="game-status-banner" class="status-banner hidden"></div>
+        </div>
+
+        <!-- 正解・解説カード (REVEAL時) -->
+        <div id="game-reveal-card" class="reveal-card hidden">
+          <div id="reveal-outcome" class="reveal-outcome"></div>
+          <div class="reveal-answer-row">
+            <span class="reveal-label">正解</span>
+            <strong id="reveal-answer" class="reveal-answer"></strong>
+          </div>
+          <div id="reveal-multi-list" class="reveal-multi-list hidden"></div>
+          <p id="reveal-note" class="reveal-note"></p>
+        </div>
+      </main>
+
+      <!-- 下部アクション領域（立体早押し / 1文字5秒パネル / 観戦） -->
+      <footer class="action-zone">
+        <!-- 立体早押しボタン -->
+        <div id="zone-buzzer" class="buzzer-wrap">
+          <div class="buzz-pedestal">
+            <button id="btn-buzz" class="buzz-button" type="button" disabled>
+              <span class="buzz-shine" aria-hidden="true"></span>
+              <span class="buzz-main">PUSH!</span>
+              <span id="buzz-sub" class="buzz-sub">早押し解答！</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 解答入力（1文字ずつかな・カナ4択＋5秒リセットゲージ） -->
+        <div id="zone-answer" class="answer-wrap hidden">
+          <div class="answer-header">
+            <div id="typed-slots" class="typed-slots"></div>
+            <div class="char-timer-meta">
+              <span id="char-reset-badge" class="char-reset-badge hidden">5秒リセット!</span>
+              <span id="answer-sec-left" class="answer-timer-text">5.0秒</span>
+            </div>
+          </div>
+          <div class="char-gauge-track" aria-label="1文字あたりの残り時間">
+            <div id="char-gauge-fill" class="char-gauge-fill"></div>
+          </div>
+          <div id="panel-grid" class="panel-grid"></div>
+        </div>
+
+        <!-- 他プレイヤー解答中モニタ -->
+        <div id="zone-watching" class="watching-wrap hidden">
+          <p id="watching-label" class="watching-title"></p>
+          <div id="watching-slots" class="typed-slots"></div>
+        </div>
+
+        <!-- REVEAL時の次へボタン -->
+        <div id="zone-next" class="next-wrap hidden">
+          <button id="btn-next-question" class="btn btn-primary btn-block">次の問題へ →</button>
+          <p id="next-auto-msg" class="wait-msg">まもなく次の問題へ進みます…</p>
+        </div>
+      </footer>
+    </section>
+
+    <!-- ==================== 4. 結果発表画面（表彰台） ==================== -->
+    <section id="view-result" class="view">
+      <div class="scroll-body result-wrap">
+        <header class="result-header">
+          <p class="result-eyebrow">FINAL RESULT</p>
+          <h2 id="result-winner-name" class="result-winner">優勝</h2>
+        </header>
+
+        <!-- 表彰台（2位・1位・3位） -->
+        <div id="result-podium" class="podium-stage"></div>
+
+        <!-- 全員の詳細スコア -->
+        <div id="result-ranking" class="ranking-list"></div>
+      </div>
+
+      <footer class="bottom-bar dual-bar">
+        <button id="btn-rematch" class="btn btn-primary">もう一度対戦</button>
+        <button id="btn-back-lobby" class="btn btn-secondary">ロビーに戻る</button>
+      </footer>
+    </section>
+
+    <!-- ==================== 5. 問題・ジャンル管理画面 ==================== -->
+    <section id="view-manage" class="view">
+      <header class="top-bar">
+        <button id="btn-close-manage" class="icon-btn">← 戻る</button>
+        <h2 class="top-bar-title">問題・ジャンル管理</h2>
+        <span class="top-bar-spacer"></span>
+      </header>
+
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="questions">手動追加・一覧</button>
+        <button class="tab-btn" data-tab="genres">ジャンル追加</button>
+        <button class="tab-btn" data-tab="import">AI一括取り込み</button>
+      </div>
+
+      <div class="scroll-body">
+        <div id="manage-tab-questions" class="manage-pane">
+          <div class="card section-card">
+            <h3 id="q-form-title" class="section-title">新しい問題を追加</h3>
+            <input type="hidden" id="q-edit-id" value="" />
+
+            <label class="field-label" for="q-genre-select">ジャンル</label>
+            <select id="q-genre-select" class="text-input"></select>
+
+            <label class="field-label" for="q-text-input">問題文（早押し形式で流す文章）</label>
+            <textarea id="q-text-input" class="text-input textarea-input" rows="3" placeholder="例: オーラをガムとゴムの両方の性質に変える、ヒソカの変化系能力は何？"></textarea>
+
+            <div class="form-grid-2">
+              <div>
+                <label class="field-label" for="q-answer-input">正解表記</label>
+                <input id="q-answer-input" class="text-input" type="text" placeholder="例: バンジーガム" />
+              </div>
+              <div>
+                <label class="field-label" for="q-reading-input">パネル文字（かな・カナ）</label>
+                <input id="q-reading-input" class="text-input" type="text" placeholder="空欄で自動設定" />
+              </div>
+            </div>
+
+            <label class="field-label" for="q-choices-input">メモ・予備誤答（任意）</label>
+            <input id="q-choices-input" class="text-input" type="text" placeholder="任意入力（空欄でOK）" />
+
+            <label class="field-label" for="q-note-input">ひとこと解説（任意）</label>
+            <input id="q-note-input" class="text-input" type="text" placeholder="例: 正式名称は「伸縮自在の愛（バンジーガム）」。" />
+
+            <div class="form-actions">
+              <button id="btn-save-question" class="btn btn-primary">問題を保存</button>
+              <button id="btn-cancel-edit" class="btn btn-ghost hidden">キャンセル</button>
+            </div>
+          </div>
+
+          <div class="card section-card">
+            <div class="section-head">
+              <h3 class="section-title">登録済み問題 <span id="manage-q-count" class="muted-count"></span></h3>
+              <select id="manage-filter-genre" class="compact-select"></select>
+            </div>
+            <input id="manage-search" class="text-input search-input" type="text" placeholder="キーワードで検索…" />
+            <div id="manage-question-list" class="question-list"></div>
+          </div>
+        </div>
+
+        <div id="manage-tab-genres" class="manage-pane hidden">
+          <div class="card section-card">
+            <h3 class="section-title">新しいジャンルを作成</h3>
+            <div class="form-grid-2">
+              <div>
+                <label class="field-label" for="g-name-input">ジャンル名</label>
+                <input id="g-name-input" class="text-input" type="text" maxlength="24" placeholder="例: 映画・劇場版編" />
+              </div>
+              <div>
+                <label class="field-label" for="g-tag-input">短縮タグ（任意）</label>
+                <input id="g-tag-input" class="text-input" type="text" maxlength="8" placeholder="例: 劇場版" />
+              </div>
+            </div>
+            <button id="btn-add-genre" class="btn btn-primary btn-block">ジャンルを追加</button>
+          </div>
+
+          <div class="card section-card">
+            <h3 class="section-title">ジャンル一覧</h3>
+            <div id="manage-genre-list" class="genre-manage-list"></div>
+          </div>
+        </div>
+
+        <div id="manage-tab-import" class="manage-pane hidden">
+          <!-- 1. AIへの依頼文作成 -->
+          <div class="card section-card">
+            <h3 class="section-title">1. AIへの問題作成依頼文を作る</h3>
+            <div class="form-grid-2">
+              <div>
+                <label class="field-label" for="ai-theme-input">テーマ</label>
+                <input id="ai-theme-input" class="text-input" type="text" value="ハンターハンター" placeholder="例: ハンターハンター" />
+              </div>
+              <div>
+                <label class="field-label" for="ai-genre-input">ジャンル</label>
+                <input id="ai-genre-input" class="text-input" type="text" list="ai-genre-datalist" value="キャラクター" placeholder="例: キャラクター" />
+                <datalist id="ai-genre-datalist"></datalist>
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div>
+                <label class="field-label" for="ai-count-input">問題数</label>
+                <input id="ai-count-input" class="text-input" type="number" min="1" max="50" value="10" />
+              </div>
+              <div>
+                <label class="field-label" for="ai-diff-select">難易度</label>
+                <select id="ai-diff-select" class="text-input">
+                  <option value="かんたん">かんたん</option>
+                  <option value="ふつう" selected>ふつう</option>
+                  <option value="むずかしい">むずかしい</option>
+                  <option value="マニアック">マニアック</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="field-label" for="ai-prompt-preview">生成された依頼文（ChatGPT / Gemini 等にそのまま貼り付け）</label>
+            <textarea id="ai-prompt-preview" class="text-input textarea-input ai-prompt-box" rows="6" readonly></textarea>
+            <button id="btn-copy-ai-prompt" class="btn btn-secondary btn-block">依頼文をコピー</button>
+          </div>
+
+          <!-- 2. AI出力の貼り付け＆読み込み -->
+          <div class="card section-card">
+            <h3 class="section-title">2. AIの出力を貼り付けて読み込む</h3>
+            <p class="helper-text">
+              形式: <code>ジャンル|問題文|答え|答えの読み</code>（全角「｜」対応・前後の説明文やコード記号は自動無視）
+            </p>
+            <textarea id="ai-paste-input" class="text-input textarea-input" rows="5" placeholder="キャラクター|主人公の少年の名前は?|ゴン|ゴン"></textarea>
+            <button id="btn-parse-ai-import" class="btn btn-primary btn-block">読み込んで確認一覧を作る</button>
+          </div>
+
+          <!-- 3. 確認・編集・保存エリア -->
+          <div id="ai-review-card" class="card section-card hidden">
+            <div class="section-head">
+              <h3 class="section-title">3. 取り込み前の確認・編集</h3>
+              <span id="ai-review-summary" class="muted-count"></span>
+            </div>
+
+            <div id="ai-new-genre-box" class="ai-new-genre-box hidden">
+              <p id="ai-new-genre-text" class="ai-new-genre-text"></p>
+              <label class="ai-confirm-check-label">
+                <input id="ai-confirm-new-genres" type="checkbox" class="toggle-check" />
+                <span>存在しないジャンルを新しく追加して取り込む</span>
+              </label>
+            </div>
+
+            <div id="ai-review-list" class="ai-review-list"></div>
+
+            <div class="form-actions">
+              <button id="btn-commit-ai-import" class="btn btn-primary btn-block">選択した問題を取り込む</button>
+              <button id="btn-clear-ai-review" class="btn btn-ghost">クリア</button>
+            </div>
+          </div>
+
+          <!-- バックアップ・初期化（既存機能維持） -->
+          <div class="card section-card">
+            <h3 class="section-title">バックアップ・初期化</h3>
+            <div class="stack-actions">
+              <button id="btn-export-json" class="btn btn-ghost btn-block">追加問題をコピー（JSON出力）</button>
+              <button id="btn-reset-custom" class="btn btn-danger-ghost btn-block">追加・削除を初期状態に戻す</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ルール詳細設定シート ==================== -->
+    <div id="modal-rules" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <h3>ルール詳細設定</h3>
+          <button id="btn-close-rules" class="icon-btn accent-text">完了</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="rule-row">
+            <label for="rule-total-q">出題数</label>
+            <div class="rule-control">
+              <input id="rule-total-q" class="num-input" type="number" min="1" max="100" value="30" />
+              <span class="unit-label">問</span>
+            </div>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-correct-pt">正解ポイント</label>
+            <div class="rule-control">
+              <span class="unit-label">+</span>
+              <input id="rule-correct-pt" class="num-input" type="number" min="1" max="200" step="5" value="10" />
+              <span class="unit-label">pt</span>
+            </div>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-wrong-pt">誤答ペナルティ</label>
+            <div class="rule-control">
+              <span class="unit-label">−</span>
+              <input id="rule-wrong-pt" class="num-input" type="number" min="0" max="200" step="5" value="10" />
+              <span class="unit-label">pt</span>
+            </div>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-char-sec">1文字あたりの制限時間（正解でリセット）</label>
+            <div class="rule-control">
+              <input id="rule-char-sec" class="num-input" type="number" min="2" max="20" step="1" value="5" />
+              <span class="unit-label">秒</span>
+            </div>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-text-speed">問題文の速度</label>
+            <select id="rule-text-speed" class="compact-select">
+              <option value="slow">ゆっくり</option>
+              <option value="normal">標準</option>
+              <option value="fast">速い</option>
+              <option value="ultra">超速</option>
+            </select>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-wait-sec">全文表示後の待ち時間</label>
+            <select id="rule-wait-sec" class="compact-select">
+              <option value="3">3秒</option>
+              <option value="5">5秒（標準）</option>
+              <option value="8">8秒</option>
+            </select>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-max-mistakes">お手つき失格（トビ）</label>
+            <select id="rule-max-mistakes" class="compact-select">
+              <option value="0">失格なし</option>
+              <option value="3">3回誤答で失格</option>
+              <option value="5">5回誤答で失格</option>
+            </select>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-speed-bonus">早押しスピードボーナス（最大+5pt）</label>
+            <input id="rule-speed-bonus" type="checkbox" class="toggle-check" />
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-continue-wrong">誤答後に他プレイヤーへ解答権を回す</label>
+            <input id="rule-continue-wrong" type="checkbox" class="toggle-check" checked />
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-allow-negative">0pt未満のマイナス得点をありにする</label>
+            <input id="rule-allow-negative" type="checkbox" class="toggle-check" checked />
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-sudden-death">1位同点時にサドンデス延長戦を行う</label>
+            <input id="rule-sudden-death" type="checkbox" class="toggle-check" checked />
+          </div>
+
+          <div class="rule-divider">3〜4人対戦ルール（制限時間内・全員回答）</div>
+
+          <div class="rule-row">
+            <label for="rule-buzz-limit-sec">早押し制限時間（3〜4人戦）</label>
+            <div class="rule-control">
+              <input id="rule-buzz-limit-sec" class="num-input" type="number" min="3" max="60" step="1" value="10" />
+              <span class="unit-label">秒</span>
+            </div>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-multi-first-ok">最速正解ポイント（1人目）</label>
+            <div class="rule-control">
+              <span class="unit-label">+</span>
+              <input id="rule-multi-first-ok" class="num-input" type="number" min="1" max="200" step="5" value="20" />
+              <span class="unit-label">pt</span>
+            </div>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-multi-other-ok">その他の正解ポイント</label>
+            <div class="rule-control">
+              <span class="unit-label">+</span>
+              <input id="rule-multi-other-ok" class="num-input" type="number" min="1" max="200" step="5" value="10" />
+              <span class="unit-label">pt</span>
+            </div>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-multi-first-ng">最初押し不正解ペナルティ</label>
+            <div class="rule-control">
+              <span class="unit-label">−</span>
+              <input id="rule-multi-first-ng" class="num-input" type="number" min="0" max="200" step="5" value="20" />
+              <span class="unit-label">pt</span>
+            </div>
+          </div>
+
+          <div class="rule-row">
+            <label for="rule-multi-other-ng">その他の不正解ペナルティ</label>
+            <div class="rule-control">
+              <span class="unit-label">−</span>
+              <input id="rule-multi-other-ng" class="num-input" type="number" min="0" max="200" step="5" value="10" />
+              <span class="unit-label">pt</span>
+            </div>
+          </div>
+
+          <button id="btn-reset-rules" class="btn btn-ghost btn-block">標準ルールに戻す</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 権威型サーバー通信（HTTP + SSE） -->
+  <script src="questions.js"></script>
+  <script src="storage.js"></script>
+  <script src="network.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "HUNTER×QUIZ 早押しオンライン",
+  "short_name": "早押しクイズ",
+  "description": "友達と2〜4人で遊べるオンライン早押しクイズゲーム",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f6ff",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
