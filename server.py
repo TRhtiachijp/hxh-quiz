@@ -1150,6 +1150,7 @@ class QuizRoom:
                 own_opts = own['panelSteps'][own['stepIndex']]['options'] if (own['status'] == 'ANSWERING' and own['stepIndex'] < len(own['panelSteps'])) else []
                 my_multi_session = {
                     'status': 'ANSWERING' if own['status'] == 'ANSWERING' else 'FINISHED',
+                    'reactionMs': own['reactionMs'],
                     'stepIndex': own['stepIndex'],
                     'typedChars': list(own['typedChars']),
                     'charResetSeq': own['charResetSeq'],

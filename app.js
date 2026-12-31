@@ -17,6 +17,7 @@
   let lastMultiStatus = '';
   let lastCountdownNum = null;
   let buzzSentForSegKey = '';
+  let myBuzzStop = null; // 自分が押した瞬間の問題文の表示文字数 { key, count }
   let charTapLockedStep = -1;
   let lastBeepSec = null;
   let wakeLock = null;
@@ -117,6 +118,7 @@
       onBuzzRejected(code, message) {
         showToast(message || '早押しが無効になりました');
         buzzSentForSegKey = '';
+        myBuzzStop = null;
       },
       onDisconnected(reason) {
         stopGameLoop();
@@ -344,6 +346,11 @@
       lastMultiStatus = '';
       lastCharResetSeq = 0;
       charTapLockedStep = -1;
+    }
+
+    // 新しい問題・再開時は問題文の停止を解除
+    if (snap.phase === 'COUNTDOWN' || snap.questionSeq !== prevQSeq || snap.segmentSeq !== prevSegSeq) {
+      myBuzzStop = null;
     }
 
     // 効果音 & 演出トリガ
@@ -730,12 +737,30 @@
     }
   }
 
+  // 問題表示からの経過時間に応じた表示文字数
+  function revealedCountAt(elapsedMs) {
+    const len = (gameSnap.questionText || '').length;
+    if (gameSnap.phase === 'WAITING') return len;
+    const step = Math.max(15, gameSnap.charIntervalMs);
+    return Math.min(len, gameSnap.baseRevealed + Math.floor(Math.max(0, elapsedMs) / step) + 1);
+  }
+
+  // 自分が早押し済みなら、問題文を止める文字数を返す（未押下なら null）
+  function getMyStoppedCount() {
+    const key = `${gameSnap.questionSeq}_${gameSnap.segmentSeq}`;
+    if (myBuzzStop && myBuzzStop.key === key) return myBuzzStop.count;
+    // 再接続・再読み込み後は、サーバーが保持する押下時間から復元
+    const reactionMs = gameSnap.multiMode ? gameSnap.myMultiSession?.reactionMs : null;
+    return reactionMs == null ? null : revealedCountAt(reactionMs);
+  }
+
   function updateFrame() {
     if (!gameSnap) return;
     const perfNow = performance.now();
     const myId = client?.myId;
     const me = gameSnap.players.find((p) => p.id === myId);
     const qText = gameSnap.questionText || '';
+    const stoppedCount = getMyStoppedCount();
 
     const untilShowMs = localSegmentShowPerf - perfNow;
     const isPreShowCountdown = gameSnap.phase === 'COUNTDOWN'
@@ -769,16 +794,23 @@
       const elapsedShow = Math.max(0, perfNow - localSegmentShowPerf);
       const revealed = isResumeWait
         ? gameSnap.baseRevealed
-        : Math.min(qText.length, gameSnap.baseRevealed + Math.max(1, Math.floor(elapsedShow / Math.max(15, gameSnap.charIntervalMs)) + 1));
+        : revealedCountAt(elapsedShow);
 
-      $('game-question-text').textContent = qText.slice(0, revealed);
-      const cursor = document.createElement('span');
-      cursor.className = 'stream-cursor';
-      $('game-question-text').appendChild(cursor);
+      // 押した本人の画面だけ、押した時点で問題文を止める
+      $('game-question-text').textContent = qText.slice(0, stoppedCount ?? revealed);
+      if (stoppedCount === null) {
+        const cursor = document.createElement('span');
+        cursor.className = 'stream-cursor';
+        $('game-question-text').appendChild(cursor);
+      }
+    } else if (gameSnap.phase === 'WAITING' && stoppedCount !== null) {
+      $('game-question-text').textContent = qText.slice(0, stoppedCount);
     } else if (gameSnap.phase === 'WAITING' || gameSnap.phase === 'REVEAL') {
       $('game-question-text').textContent = qText;
     } else if (gameSnap.phase === 'BUZZED' || gameSnap.phase === 'WRONG_FLASH') {
-      const cut = Math.min(qText.length, gameSnap.baseRevealed);
+      const cut = (gameSnap.buzzerId === myId && stoppedCount !== null)
+        ? stoppedCount
+        : Math.min(qText.length, gameSnap.baseRevealed);
       $('game-question-text').textContent = qText.slice(0, cut);
     }
 
@@ -1396,6 +1428,7 @@
       const segKey = `${gameSnap.questionSeq}_${gameSnap.segmentSeq}`;
       const reactionMs = Math.max(0, Math.round(performance.now() - localSegmentShowPerf));
       buzzSentForSegKey = segKey;
+      myBuzzStop = { key: segKey, count: revealedCountAt(reactionMs) };
       buzzBtn.disabled = true;
       client.sendBuzz(gameSnap.questionSeq, gameSnap.segmentSeq, reactionMs);
     });
